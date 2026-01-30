@@ -1,0 +1,56 @@
+name: Ransomware Scan
+
+on:
+  push:
+    branches: [main, master, dev]
+  pull_request:
+    branches: [main, master, dev]
+  schedule:
+    # Run weekly on Sundays at midnight
+    - cron: '0 0 * * 0'
+  workflow_dispatch:
+
+jobs:
+  ransomware-scan:
+    name: Scan for Ransomware and Malware
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v4
+
+      - name: Install ClamAV
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clamav clamav-daemon
+
+      - name: Update ClamAV virus definitions
+        run: |
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam
+
+      - name: Run ClamAV scan
+        run: |
+          echo "Starting ransomware and malware scan..."
+          clamscan --recursive --infected --detect-pua=yes \
+            --exclude-dir="^/sys" \
+            --exclude-dir="node_modules" \
+            --exclude-dir=".git" \
+            . | tee scan-results.txt
+
+          # Check for infected files
+          if grep -q "Infected files: 0" scan-results.txt; then
+            echo "✅ No ransomware or malware detected"
+          else
+            echo "⚠️ Potential threats detected - please review scan results"
+            cat scan-results.txt
+            exit 1
+          fi
+
+      - name: Upload scan results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ransomware-scan-results
+          path: scan-results.txt
+          retention-days: 30
